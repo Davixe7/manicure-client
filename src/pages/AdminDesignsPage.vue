@@ -118,7 +118,7 @@
 
     <!-- Modal Crear / Editar Diseño -->
     <q-dialog v-model="formModalOpen" backdrop-filter="blur(4px)">
-      <q-card style="width: 540px; max-width: 95vw; border-radius: 16px;">
+      <q-card style="width: 620px; max-width: 95vw; border-radius: 16px;">
         <q-card-section class="row items-center justify-between">
           <div class="font-editorial text-h5">
             {{ editingId ? 'Editar Diseño' : 'Nuevo Diseño' }}
@@ -128,6 +128,19 @@
 
         <q-card-section>
           <q-form @submit.prevent="saveDesign" class="row q-col-gutter-md">
+            <!-- Vista previa amplia (mitad superior de la card) -->
+            <div v-if="previewImageUrl" class="col-12 flex flex-center column q-pb-xs">
+              <q-img
+                :src="previewImageUrl"
+                ratio="1"
+                style="width: 320px; max-width: 100%; max-height: 50vh; border-radius: 14px; border: 1px solid #eae4dc;"
+                :alt="form.title || 'Vista previa del diseño'"
+              />
+              <div class="text-caption text-grey-7 q-mt-xs" style="word-break: break-all;">
+                {{ form.image_path }}
+              </div>
+            </div>
+
             <div class="col-12">
               <q-input
                 v-model="form.title"
@@ -176,7 +189,7 @@
                 v-model="form.image_path"
                 outlined
                 label="Archivo / Ruta en ImageKit *"
-                hint="Ej: v161.png"
+                hint="Ej: designs/072.png"
                 :rules="[(val) => !!val || 'Requerido']"
               />
             </div>
@@ -323,6 +336,8 @@ const filterCategory = ref('all')
 const formModalOpen = ref(false)
 const editingId = ref(null)
 const editingOriginalCategory = ref('')
+const editingOriginalImagePath = ref('')
+const editingImageUrl = ref('')
 
 const categoriesModalOpen = ref(false)
 const newCategoryName = ref('')
@@ -338,6 +353,30 @@ const selectableCategoryNames = computed(() => {
   const activeNames = categories.value.filter((c) => c.is_active).map((c) => c.name)
   const current = editingOriginalCategory.value
   return Array.from(new Set([...(current ? [current] : []), ...activeNames]))
+})
+
+const previewImageUrl = computed(() => {
+  const path = (form.value.image_path || '').trim()
+  if (/^https?:\/\//i.test(path)) {
+    return path
+  }
+  if (editingImageUrl.value) {
+    if (path === editingOriginalImagePath.value) {
+      return editingImageUrl.value
+    }
+    const baseUrl = editingImageUrl.value.split('?')[0]
+    const oldPath = (editingOriginalImagePath.value || '').replace(/^\/+/, '')
+    if (oldPath && baseUrl.endsWith(`/${oldPath}`)) {
+      const rootPrefix = baseUrl.slice(0, baseUrl.length - oldPath.length)
+      return `${rootPrefix}${path.replace(/^\/+/, '')}`
+    }
+    const lastSlash = baseUrl.lastIndexOf('/')
+    if (lastSlash !== -1 && path) {
+      return `${baseUrl.slice(0, lastSlash + 1)}${path.replace(/^\/+/, '')}`
+    }
+    return editingImageUrl.value
+  }
+  return ''
 })
 
 const columns = [
@@ -402,6 +441,8 @@ async function fetchDesigns() {
 function openCreateModal() {
   editingId.value = null
   editingOriginalCategory.value = ''
+  editingOriginalImagePath.value = ''
+  editingImageUrl.value = ''
   form.value = defaultForm()
   formModalOpen.value = true
 }
@@ -409,6 +450,8 @@ function openCreateModal() {
 function openEditModal(design) {
   editingId.value = design.id
   editingOriginalCategory.value = design.category || ''
+  editingOriginalImagePath.value = design.image_path || ''
+  editingImageUrl.value = design.image_url || ''
   form.value = {
     title: design.title,
     category: design.category,
