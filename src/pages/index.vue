@@ -374,6 +374,7 @@ const currentPage = ref(1)
 
 const services = ref([])
 const designs = ref([])
+const categories = ref([])
 const availableSlots = ref([])
 const selectedDesign = ref(null)
 const previewDesign = ref(null)
@@ -382,13 +383,14 @@ const imageModalOpen = ref(false)
 const bookingModalOpen = ref(false)
 
 const selectedCategory = ref('all')
-const categoryOptions = [
+
+const categoryOptions = computed(() => [
   { label: 'Todos', value: 'all' },
-  { label: 'Minimalista', value: 'Minimalista' },
-  { label: 'Nail Art 3D', value: 'Nail Art 3D' },
-  { label: 'Novias', value: 'Novias' },
-  { label: 'Acrílico', value: 'Acrílico' },
-]
+  ...categories.value.map((cat) => ({
+    label: cat.name,
+    value: cat.name,
+  })),
+])
 
 const loadingDesigns = ref(false)
 const loadingSlots = ref(false)
@@ -455,6 +457,20 @@ function onCategoryChange() {
   fetchDesigns()
 }
 
+async function fetchCategories() {
+  const { data } = await api.get('/categories', {
+    params: { only_active: true },
+  })
+  categories.value = data.data || []
+  if (
+    selectedCategory.value !== 'all' &&
+    !categories.value.some((c) => c.name === selectedCategory.value)
+  ) {
+    selectedCategory.value = 'all'
+    await fetchDesigns()
+  }
+}
+
 async function fetchServices() {
   const { data } = await api.get('/services')
   services.value = data.data || []
@@ -490,12 +506,14 @@ async function fetchAvailability() {
 
   loadingSlots.value = true
   try {
-    const { data } = await api.get('/appointments/availability', {
-      params: {
-        service_id: booking.value.service_id,
-        date: booking.value.appointment_date,
-      },
-    })
+    const params = {
+      service_id: booking.value.service_id,
+      date: booking.value.appointment_date,
+    }
+    if (booking.value.design_id) {
+      params.design_id = booking.value.design_id
+    }
+    const { data } = await api.get('/appointments/availability', { params })
     availableSlots.value = data.slots || []
   } finally {
     loadingSlots.value = false
@@ -507,14 +525,15 @@ function selectDesignForBooking(design) {
   booking.value.design_id = design.id
   if (design.service_id) {
     booking.value.service_id = design.service_id
-    fetchAvailability()
   }
+  fetchAvailability()
   bookingModalOpen.value = true
 }
 
 function clearSelectedDesign() {
   selectedDesign.value = null
   booking.value.design_id = null
+  fetchAvailability()
 }
 
 async function submitAppointment() {
@@ -559,7 +578,7 @@ async function submitQuote() {
 onMounted(async () => {
   window.addEventListener('open-booking-modal', openBookingModal)
   try {
-    await Promise.all([fetchServices(), fetchDesigns()])
+    await Promise.all([fetchCategories(), fetchServices(), fetchDesigns()])
   } catch (error) {
     const msg =
       error.response?.data?.message ||
@@ -572,3 +591,4 @@ onBeforeUnmount(() => {
   window.removeEventListener('open-booking-modal', openBookingModal)
 })
 </script>
+

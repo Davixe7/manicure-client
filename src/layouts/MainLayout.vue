@@ -13,7 +13,6 @@
           <q-btn flat no-caps label="Diseños" @click="goSection('designs')" />
           <q-btn flat no-caps label="Agendar Cita" @click="openBookingModal()" />
           <q-btn flat no-caps label="Cotización" @click="goSection('quote')" />
-          <q-btn flat no-caps label="Admin" to="/admin" />
           <q-btn
             unelevated
             no-caps

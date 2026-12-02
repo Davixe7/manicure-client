@@ -5,12 +5,20 @@
         <div class="text-overline" style="color: #c5a059;">ADMINISTRACIÓN</div>
         <h1 class="font-editorial text-h4 q-ma-none">Gestión de Diseños</h1>
         <div class="text-caption text-grey-7 q-mt-xs">
-          Total en catálogo: {{ designs.length }} diseños
+          Total en catálogo: {{ designs.length }} diseños · {{ categories.length }} categorías
         </div>
       </div>
 
       <div class="row q-gutter-sm">
         <q-btn flat no-caps color="dark" icon="arrow_back" label="Volver al catálogo" to="/" />
+        <q-btn
+          outline
+          no-caps
+          color="dark"
+          icon="category"
+          label="Categorías"
+          @click="categoriesModalOpen = true"
+        />
         <q-btn
           unelevated
           no-caps
@@ -108,6 +116,7 @@
       </q-table>
     </div>
 
+    <!-- Modal Crear / Editar Diseño -->
     <q-dialog v-model="formModalOpen" backdrop-filter="blur(4px)">
       <q-card style="width: 540px; max-width: 95vw; border-radius: 16px;">
         <q-card-section class="row items-center justify-between">
@@ -131,9 +140,7 @@
             <div class="col-12 col-sm-6">
               <q-select
                 v-model="form.category"
-                :options="availableCategories"
-                use-input
-                new-value-mode="add-unique"
+                :options="selectableCategoryNames"
                 outlined
                 label="Categoría *"
                 :rules="[(val) => !!val || 'Requerido']"
@@ -193,6 +200,109 @@
         </q-card-section>
       </q-card>
     </q-dialog>
+
+    <!-- Modal Crear / Editar / Activar / Desactivar Categorías -->
+    <q-dialog v-model="categoriesModalOpen" backdrop-filter="blur(4px)">
+      <q-card style="width: 620px; max-width: 95vw; border-radius: 16px;">
+        <q-card-section class="row items-center justify-between">
+          <div>
+            <div class="text-overline" style="color: #c5a059;">CATÁLOGO</div>
+            <div class="font-editorial text-h5">Gestionar Categorías</div>
+          </div>
+          <q-btn icon="close" flat round dense v-close-popup />
+        </q-card-section>
+
+        <q-card-section>
+          <q-form @submit.prevent="createCategory" class="row q-col-gutter-sm q-mb-md">
+            <div class="col-12 col-sm-8">
+              <q-input
+                v-model="newCategoryName"
+                outlined
+                dense
+                label="Nueva categoría (ej. Polygel, Soft Gel...)"
+                :rules="[(val) => !!(val && val.trim()) || 'Escribe un nombre']"
+              />
+            </div>
+            <div class="col-12 col-sm-4">
+              <q-btn
+                type="submit"
+                unelevated
+                no-caps
+                class="btn-gold full-width"
+                style="height: 40px;"
+                label="Agregar"
+                :loading="savingCategory"
+              />
+            </div>
+          </q-form>
+
+          <q-separator class="q-mb-md" />
+
+          <q-list bordered separator class="rounded-borders">
+            <q-item v-for="cat in categories" :key="cat.id">
+              <q-item-section>
+                <template v-if="editingCategoryId === cat.id">
+                  <q-input
+                    v-model="editingCategoryName"
+                    dense
+                    outlined
+                    autofocus
+                    @keyup.enter="saveCategoryEdit(cat)"
+                  />
+                </template>
+                <template v-else>
+                  <q-item-label class="text-weight-medium">{{ cat.name }}</q-item-label>
+                  <q-item-label caption>
+                    {{ cat.is_active ? 'Activa en filtros' : 'Inactiva (oculta en filtros)' }}
+                  </q-item-label>
+                </template>
+              </q-item-section>
+
+              <q-item-section side>
+                <div class="row items-center q-gutter-xs">
+                  <q-toggle
+                    :model-value="cat.is_active"
+                    color="dark"
+                    @update:model-value="(val) => toggleCategoryActive(cat, val)"
+                  >
+                    <q-tooltip>{{ cat.is_active ? 'Desactivar' : 'Activar' }}</q-tooltip>
+                  </q-toggle>
+
+                  <template v-if="editingCategoryId === cat.id">
+                    <q-btn
+                      flat
+                      round
+                      dense
+                      color="positive"
+                      icon="check"
+                      @click="saveCategoryEdit(cat)"
+                    />
+                    <q-btn
+                      flat
+                      round
+                      dense
+                      color="grey-7"
+                      icon="close"
+                      @click="cancelCategoryEdit"
+                    />
+                  </template>
+                  <template v-else>
+                    <q-btn
+                      flat
+                      round
+                      dense
+                      color="dark"
+                      icon="edit"
+                      @click="startCategoryEdit(cat)"
+                    />
+                  </template>
+                </div>
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-card-section>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
@@ -203,25 +313,32 @@ import api from '../services/api'
 
 const $q = useQuasar()
 const designs = ref([])
+const categories = ref([])
 const loading = ref(false)
 const saving = ref(false)
+const savingCategory = ref(false)
 const search = ref('')
 const filterCategory = ref('all')
 
 const formModalOpen = ref(false)
 const editingId = ref(null)
+const editingOriginalCategory = ref('')
 
-const baseCategories = ['Minimalista', 'Nail Art 3D', 'Novias', 'Acrílico']
-
-const availableCategories = computed(() => {
-  const fromDesigns = designs.value.map((d) => d.category).filter(Boolean)
-  return Array.from(new Set([...baseCategories, ...fromDesigns]))
-})
+const categoriesModalOpen = ref(false)
+const newCategoryName = ref('')
+const editingCategoryId = ref(null)
+const editingCategoryName = ref('')
 
 const categoryFilterOptions = computed(() => [
   { label: 'Todas las categorías', value: 'all' },
-  ...availableCategories.value.map((c) => ({ label: c, value: c })),
+  ...categories.value.map((c) => ({ label: c.name, value: c.name })),
 ])
+
+const selectableCategoryNames = computed(() => {
+  const activeNames = categories.value.filter((c) => c.is_active).map((c) => c.name)
+  const current = editingOriginalCategory.value
+  return Array.from(new Set([...(current ? [current] : []), ...activeNames]))
+})
 
 const columns = [
   { name: 'image', label: 'Foto', field: 'image_url', align: 'left' },
@@ -244,9 +361,9 @@ const columns = [
   { name: 'actions', label: 'Acciones', field: 'actions', align: 'right' },
 ]
 
-const defaultForm = () => ({
+const defaultForm = (initialCategory = '') => ({
   title: '',
-  category: availableCategories.value[0] || 'Minimalista',
+  category: initialCategory || selectableCategoryNames.value[0] || '',
   estimated_price: null,
   duration_minutes: 120,
   image_path: '',
@@ -267,6 +384,11 @@ const filteredDesigns = computed(() => {
   })
 })
 
+async function fetchCategories() {
+  const { data } = await api.get('/categories')
+  categories.value = data.data || []
+}
+
 async function fetchDesigns() {
   loading.value = true
   try {
@@ -279,12 +401,14 @@ async function fetchDesigns() {
 
 function openCreateModal() {
   editingId.value = null
+  editingOriginalCategory.value = ''
   form.value = defaultForm()
   formModalOpen.value = true
 }
 
 function openEditModal(design) {
   editingId.value = design.id
+  editingOriginalCategory.value = design.category || ''
   form.value = {
     title: design.title,
     category: design.category,
@@ -334,5 +458,65 @@ function confirmDelete(design) {
   })
 }
 
-onMounted(fetchDesigns)
+async function createCategory() {
+  if (!newCategoryName.value || !newCategoryName.value.trim()) return
+  savingCategory.value = true
+  try {
+    await api.post('/categories', {
+      name: newCategoryName.value.trim(),
+      is_active: true,
+    })
+    newCategoryName.value = ''
+    $q.notify({ type: 'positive', message: 'Categoría creada.' })
+    await fetchCategories()
+  } catch (error) {
+    const msg = error.response?.data?.message || 'No se pudo crear la categoría.'
+    $q.notify({ type: 'negative', message: msg })
+  } finally {
+    savingCategory.value = false
+  }
+}
+
+function startCategoryEdit(cat) {
+  editingCategoryId.value = cat.id
+  editingCategoryName.value = cat.name
+}
+
+function cancelCategoryEdit() {
+  editingCategoryId.value = null
+  editingCategoryName.value = ''
+}
+
+async function saveCategoryEdit(cat) {
+  if (!editingCategoryName.value || !editingCategoryName.value.trim()) return
+  try {
+    await api.put(`/categories/${cat.id}`, {
+      name: editingCategoryName.value.trim(),
+    })
+    cancelCategoryEdit()
+    $q.notify({ type: 'positive', message: 'Categoría actualizada.' })
+    await fetchCategories()
+  } catch (error) {
+    const msg = error.response?.data?.message || 'No se pudo actualizar la categoría.'
+    $q.notify({ type: 'negative', message: msg })
+  }
+}
+
+async function toggleCategoryActive(cat, isActive) {
+  try {
+    await api.put(`/categories/${cat.id}`, { is_active: isActive })
+    $q.notify({
+      type: 'positive',
+      message: isActive ? 'Categoría activada.' : 'Categoría desactivada.',
+    })
+    await fetchCategories()
+  } catch (error) {
+    const msg = error.response?.data?.message || 'No se pudo cambiar el estado.'
+    $q.notify({ type: 'negative', message: msg })
+  }
+}
+
+onMounted(async () => {
+  await Promise.all([fetchCategories(), fetchDesigns()])
+})
 </script>
