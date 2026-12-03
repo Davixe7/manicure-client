@@ -1,9 +1,9 @@
 <template>
   <q-page class="q-pb-xl">
-    <!-- Banner principal -->
+    <!-- Banner principal + Destacados rotativos a la derecha -->
     <section class="q-pa-md q-pa-md-xl" style="max-width: 1280px; margin: 0 auto;">
-      <div class="luxury-card overflow-hidden row items-center q-pa-lg q-pa-md-xl">
-        <div class="col-12 col-md-6 q-pr-md-xl">
+      <div class="luxury-card overflow-hidden row items-start q-pa-lg q-pa-md-xl">
+        <div class="col-12 col-md-7 q-pr-md-xl">
           <div class="text-overline" style="color: #c5a059; letter-spacing: 2px;">
             ALTA ESTÉTICA EN UÑAS
           </div>
@@ -34,11 +34,103 @@
           </div>
         </div>
 
-        <div class="col-12 col-md-6 q-mt-lg q-mt-md-none">
+        <div class="col-12 col-md-5 q-mt-lg q-mt-md-none">
+          <template v-if="featuredDesigns.length > 0 && activeFeaturedDesign">
+            <div
+              class="featured-showcase-box q-pa-md"
+              style="border-radius: 14px; border: 1px solid #eae4dc; background: #faf8f5;"
+            >
+              <div class="row items-center justify-between q-mb-xs">
+                <div class="row items-center q-gutter-xs">
+                  <span class="text-caption text-weight-medium" style="color: #c5a059;">
+                    DISEÑO DESTACADO
+                  </span>
+                  <q-badge
+                    color="amber-2"
+                    text-color="dark"
+                    :label="`${activeFeaturedIndex + 1} / ${featuredDesigns.length}`"
+                  />
+                </div>
+
+                <div class="row q-gutter-xs">
+                  <q-btn
+                    flat
+                    round
+                    dense
+                    size="sm"
+                    color="dark"
+                    icon="chevron_left"
+                    @click="prevFeatured"
+                  />
+                  <q-btn
+                    flat
+                    round
+                    dense
+                    size="sm"
+                    color="dark"
+                    icon="chevron_right"
+                    @click="nextFeatured"
+                  />
+                </div>
+              </div>
+
+              <transition name="featured-fade" mode="out-in">
+                <div :key="activeFeaturedDesign.id">
+                  <q-img
+                    :src="activeFeaturedDesign.image_url"
+                    fit="cover"
+                    style="height: 220px; width: 100%; border-radius: 12px;"
+                    :alt="activeFeaturedDesign.title"
+                    class="cursor-pointer"
+                    @click="openImageModal(activeFeaturedDesign)"
+                  />
+
+                  <div class="row items-end justify-between q-mt-sm q-gutter-sm">
+                    <div>
+                      <div class="text-caption text-grey-7">{{ activeFeaturedDesign.category }}</div>
+                      <div class="font-editorial text-h6 text-dark q-mt-none">
+                        {{ activeFeaturedDesign.title }}
+                      </div>
+                      <div
+                        v-if="activeFeaturedDesign.estimated_price"
+                        class="text-caption text-weight-medium"
+                        style="color: #c5a059;"
+                      >
+                        Estimado: ${{ activeFeaturedDesign.estimated_price }}
+                      </div>
+                    </div>
+
+                    <q-btn
+                      unelevated
+                      no-caps
+                      dense
+                      class="btn-gold q-px-md"
+                      label="Elegir diseño"
+                      @click="selectDesignForBooking(activeFeaturedDesign)"
+                    />
+                  </div>
+                </div>
+              </transition>
+
+              <div v-if="featuredDesigns.length > 1" class="row justify-center q-gutter-xs q-mt-sm">
+                <button
+                  v-for="(item, idx) in featuredDesigns"
+                  :key="item.id"
+                  type="button"
+                  class="featured-dot"
+                  :class="{ 'is-active': idx === activeFeaturedIndex }"
+                  :aria-label="`Ver diseño destacado ${idx + 1}`"
+                  @click="activeFeaturedIndex = idx"
+                />
+              </div>
+            </div>
+          </template>
+
           <q-img
+            v-else
             :src="heroBannerUrl"
-            ratio="4/3"
-            style="border-radius: 12px;"
+            fit="cover"
+            style="height: 240px; width: 100%; border-radius: 12px;"
             alt="Banner Manicure Editorial"
           />
         </div>
@@ -137,13 +229,13 @@
           Envíanos los detalles o sube una imagen de inspiración y te responderemos con una cotización.
         </p>
 
-        <q-form @submit.prevent="submitQuote" class="row q-col-gutter-md">
+        <q-form ref="quoteFormRef" @submit.prevent="submitQuote" class="row q-col-gutter-md">
           <div class="col-12 col-md-6">
             <q-input
               v-model="quote.client_name"
               outlined
               label="Nombre *"
-              :rules="[(val) => !!val || 'Requerido']"
+              :rules="[(val) => !!(val && val.trim()) || 'Requerido']"
             />
           </div>
 
@@ -152,7 +244,7 @@
               v-model="quote.client_phone"
               outlined
               label="Teléfono / WhatsApp *"
-              :rules="[(val) => !!val || 'Requerido']"
+              :rules="[(val) => !!(val && val.trim()) || 'Requerido']"
             />
           </div>
 
@@ -176,7 +268,7 @@
               rows="3"
               outlined
               label="Describe largo, técnica, color o detalles *"
-              :rules="[(val) => !!val || 'Requerido']"
+              :rules="[(val) => !!(val && val.trim()) || 'Requerido']"
             />
           </div>
 
@@ -359,7 +451,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import api from '../services/api'
 
@@ -372,8 +464,13 @@ const todayDate = new Date().toISOString().split('T')[0]
 const pageSize = 6
 const currentPage = ref(1)
 
+const quoteFormRef = ref(null)
 const services = ref([])
 const designs = ref([])
+const featuredDesigns = ref([])
+const activeFeaturedIndex = ref(0)
+let featuredTimer = null
+
 const categories = ref([])
 const availableSlots = ref([])
 const selectedDesign = ref(null)
@@ -391,6 +488,11 @@ const categoryOptions = computed(() => [
     value: cat.name,
   })),
 ])
+
+const activeFeaturedDesign = computed(() => {
+  if (!featuredDesigns.value.length) return null
+  return featuredDesigns.value[activeFeaturedIndex.value % featuredDesigns.value.length]
+})
 
 const loadingDesigns = ref(false)
 const loadingSlots = ref(false)
@@ -428,6 +530,41 @@ const paginatedDesigns = computed(() => {
   const start = (currentPage.value - 1) * pageSize
   return designs.value.slice(start, start + pageSize)
 })
+
+function nextFeatured() {
+  if (!featuredDesigns.value.length) return
+  activeFeaturedIndex.value = (activeFeaturedIndex.value + 1) % featuredDesigns.value.length
+}
+
+function prevFeatured() {
+  if (!featuredDesigns.value.length) return
+  activeFeaturedIndex.value =
+    (activeFeaturedIndex.value - 1 + featuredDesigns.value.length) % featuredDesigns.value.length
+}
+
+function startFeaturedRotation() {
+  stopFeaturedRotation()
+  if (featuredDesigns.value.length > 1) {
+    featuredTimer = window.setInterval(nextFeatured, 4500)
+  }
+}
+
+function stopFeaturedRotation() {
+  if (featuredTimer) {
+    clearInterval(featuredTimer)
+    featuredTimer = null
+  }
+}
+
+watch(
+  () => featuredDesigns.value.length,
+  (len) => {
+    if (activeFeaturedIndex.value >= len) {
+      activeFeaturedIndex.value = 0
+    }
+    startFeaturedRotation()
+  },
+)
 
 function scrollTo(sectionId) {
   const el = document.getElementById(sectionId)
@@ -478,6 +615,13 @@ async function fetchServices() {
     booking.value.service_id = services.value[0].id
     await fetchAvailability()
   }
+}
+
+async function fetchFeaturedDesigns() {
+  const { data } = await api.get('/designs', {
+    params: { featured: true },
+  })
+  featuredDesigns.value = data.data || []
 }
 
 async function fetchDesigns() {
@@ -557,16 +701,23 @@ async function submitQuote() {
   submittingQuote.value = true
   try {
     const formData = new FormData()
-    formData.append('client_name', quote.value.client_name)
-    formData.append('client_phone', quote.value.client_phone)
-    formData.append('description', quote.value.description)
+    formData.append('client_name', quote.value.client_name.trim())
+    formData.append('client_phone', quote.value.client_phone.trim())
+    formData.append('description', quote.value.description.trim())
     if (quote.value.reference_image) {
       formData.append('reference_image', quote.value.reference_image)
     }
 
     await api.post('/quotes', formData)
     $q.notify({ type: 'positive', message: 'Cotización enviada. Te contactaremos pronto.' })
-    quote.value = { client_name: '', client_phone: '', description: '', reference_image: null }
+    quote.value = {
+      client_name: '',
+      client_phone: '',
+      description: '',
+      reference_image: null,
+    }
+    await nextTick()
+    quoteFormRef.value?.resetValidation()
   } catch (error) {
     const msg = error.response?.data?.message || 'Error al enviar la cotización.'
     $q.notify({ type: 'negative', message: msg })
@@ -578,7 +729,12 @@ async function submitQuote() {
 onMounted(async () => {
   window.addEventListener('open-booking-modal', openBookingModal)
   try {
-    await Promise.all([fetchCategories(), fetchServices(), fetchDesigns()])
+    await Promise.all([
+      fetchCategories(),
+      fetchServices(),
+      fetchFeaturedDesigns(),
+      fetchDesigns(),
+    ])
   } catch (error) {
     const msg =
       error.response?.data?.message ||
@@ -588,7 +744,40 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  stopFeaturedRotation()
   window.removeEventListener('open-booking-modal', openBookingModal)
 })
 </script>
 
+<style scoped>
+.featured-fade-enter-active,
+.featured-fade-leave-active {
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.featured-fade-enter-from {
+  opacity: 0;
+  transform: translateX(12px);
+}
+
+.featured-fade-leave-to {
+  opacity: 0;
+  transform: translateX(-12px);
+}
+
+.featured-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: none;
+  background: #d8d0c5;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.25s ease;
+}
+
+.featured-dot.is-active {
+  width: 22px;
+  background: #c5a059;
+}
+</style>
